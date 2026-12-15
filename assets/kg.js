@@ -17,7 +17,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const vis = e => { if (!e) return false; const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const c = getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden'; };
   const BP = () => innerWidth >= 1200 ? 'desktop' : innerWidth >= 810 ? 'tablet' : 'phone';
-  const UP = (() => { const s = document.querySelector('script[src$="assets/kg.js"]'); return s ? s.getAttribute('src').replace(/assets\/kg\.js$/, '') : ''; })();
+  const UP = (() => { const s = document.querySelector('script[src*="assets/kg.js"]'); return s ? s.getAttribute('src').replace(/assets\/kg\.js.*$/, '') : ''; })();
 
   /* ---------------------------------------------------------------- springs -> CSS linear() */
   const clamp = (a, b, v) => Math.min(b, Math.max(a, v));
