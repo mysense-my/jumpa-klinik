@@ -1,4 +1,4 @@
-/* KlinikGuide runtime. Our own code: no Framer code runs on these pages.
+/* Jumpa Klinik runtime. Our own code: no Framer code runs on these pages.
    Motion copied from the Kindred template's own settings:
      section reveals   opacity 0, y 80 -> spring stiffness 250 / damping 54 / mass 1, once, as soon as a pixel shows
      parallax images   ParallaxImage(intensity 10, reverse): scale 1.1, y = clamp(progress) * 10/(2*1.1) %
@@ -416,7 +416,7 @@
     put('Phone', c.phone); put('Email', c.panels || 'Ask the clinic'); put('Parking & access', c.whatsapp ? 'WhatsApp ' + c.whatsapp : 'Ask the clinic');
     be.querySelectorAll('[data-kg-hours]').forEach(b => { b.removeAttribute('data-kg-hours'); b.textContent = c.hours || ''; });
     const h2 = be.querySelector('h2.framer-text'); if (h2) h2.textContent = 'Visiting ' + c.name;
-    document.title = c.name + ' · KlinikGuide';
+    document.title = c.name + ' · Jumpa Klinik';
   }
 
   /* ---------------------------------------------------------------- forms */

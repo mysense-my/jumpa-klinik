@@ -1,4 +1,4 @@
-/* KlinikGuide: our own additions on top of the template's CSS */
+/* Jumpa Klinik: our own additions on top of the template's CSS */
 html.lenis, html { scroll-behavior: auto; }
 html.kg-lock, html.kg-lock body { overflow: hidden; }
 [hidden] { display: none !important; }
@@ -43,3 +43,10 @@ select.kg-field, textarea.kg-field { font: inherit; }
 /* phone menu: the drawer opens inside the nav (64 -> full height) */
 nav.kg-open { max-height: 100vh; max-height: 100dvh; }
 @media (prefers-reduced-motion: reduce) { .kg-tr, .kg-tr *, .kg-dd { transition: none !important; } }
+
+/* the logo: the curl of the j is a map pin, so the drawing is taller than its letters; the negative margins keep the
+   bar at the template's height, the nudge puts the small letters on the links' line */
+.kg-logo { display: block; width: auto; height: 42px; margin: -13px 0; transform: translateY(4px); }
+footer .kg-logo { height: 54px; margin: -31px 0 -6px -1px; transform: none; }
+@media (max-width: 1199.98px) { nav .kg-logo { height: 35px; margin: -9px 0; transform: translateY(3px); } }
+@media (max-width: 809.98px) { nav .kg-logo { height: 36px; } footer .kg-logo { height: 50px; margin: -28px 0 -5px -1px; transform: none; } }
