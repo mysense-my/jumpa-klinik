@@ -416,84 +416,107 @@
   }
 
   /* ---------------------------------------------------------------- finder: the filters beside the list
-     Find a clinic holds every clinic, so any choice filters in place and is kept in the address (?type=dental&location=penang).
-     A clinic type / location page holds only its own clinics: treatment and location there are links to the sibling page, which is
-     fetched and swapped in without leaving (the filters stay open on a phone). Service, area and open now always filter in place. */
+     Every choice is a tick: places (with areas under them) and treatments (with services under them) can be picked together.
+       inside one group any of the picks will do, between the groups both must fit:
+       (Kepong or Mont Kiara or anywhere in Penang) and (Dental with root canal, or any GP clinic) and open now.
+     The picks live in the address (?type=dental,gp-clinic&location=penang&area=kepong&service=root-canal&open=1).
+     Find a clinic holds every clinic. A type / place page holds only its own: the first pick there that needs more clinics
+     fetches Find a clinic and swaps it in without a page load (on a phone the panel stays open). */
   function finder() {
     const root = document.querySelector('[data-kg-find]'), K = window.KG || {}; if (!root || !K.index) return;
     const side = root.querySelector('.kg-side'), bar = document.querySelector('.kg-bar'), head = root.querySelector('.kg-list-head');
-    const count = root.querySelector('.kg-count'), none = root.querySelector('.kg-none'), more = root.querySelector('.kg-more');
-    const EASE = 'cubic-bezier(.22,1,.36,1)', STEP = 12;
-    const st = { type: 'all', loc: 'all', area: '', svc: '', open: false };
-    const Q = { type: 'type', loc: 'location', area: 'area', svc: 'service', open: 'open' };
+    const count = root.querySelector('.kg-count'), none = root.querySelector('.kg-none'), more = root.querySelector('.kg-more'), box = root.querySelector('.kg-picks-in');
+    const EASE = 'cubic-bezier(.22,1,.36,1)', STEP = 12, HOME = `${UP}${MS ? 'ms/' : ''}find-a-clinic/`;
+    const st = { type: new Set(), loc: new Set(), area: new Set(), svc: new Set(), open: false };
+    const Q = { type: 'type', loc: 'location', area: 'area', svc: 'service' }, UNDER = { type: 'svc', loc: 'area' };
     let shown = STEP, run = 0, here = location.pathname;
-    // clinics added on this device join the index
+    // clinics added on this device join the index: [type, place, area, services, hours]
     store.get().forEach(c => { const T = (K.types || []).find(x => x.id === c.type), L = (K.locs || []).find(x => x.id === c.loc);
       if (T && L) K.index[c.id] = [T.slug, L.slug, (c.area || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'), [], null]; });
-    const IX = K.index, LIST = Object.values(IX);
-    const opt = (f, v, within) => (within || side).querySelector(`[data-f="${f}"][data-v="${CSS.escape(v)}"]`);
-    const whole = () => PG.page === 'find';
+    const IX = K.index, LIST = Object.values(IX), OPTS = $$('.kg-opt', side), OF = {};      // OF: area -> its place, service -> its type
+    $$('.kg-fold', side).forEach(x => $$('.kg-opt', x).forEach(b => { OF[b.dataset.v] = x.dataset.of; }));
+    const opt = (f, v) => OPTS.find(b => b.dataset.f === f && b.dataset.v === v), label = b => b.querySelector('span').textContent;
+    const whole = () => PG.page === 'find', rows = () => $$('[data-kg-id]', root);
+    OPTS.forEach(b => b.setAttribute('role', 'checkbox'));
+
+    /* ---- which clinics fit */
     let openAt = -1, openIs = {};
     const isOpen = h => { const m = Math.floor(Date.now() / 60000); if (m !== openAt) { openAt = m; openIs = {}; } if (!h) return false; return h in openIs ? openIs[h] : (openIs[h] = status(K.hours[h]).open); };
-    const hit = (c, s) => !!c && (s.type === 'all' || c[0] === s.type) && (s.loc === 'all' || c[1] === s.loc) && (!s.area || c[2] === s.area) && (!s.svc || c[3].includes(s.svc)) && (!s.open || isOpen(c[4]));
-    const num = s => LIST.reduce((n, c) => n + (hit(c, s) ? 1 : 0), 0);
-    const rows = () => $$('[data-kg-id]', root);
+    const under = (f, v) => [...st[f]].filter(x => OF[x] === v);
+    const okPlace = c => { if (!st.loc.size) return true; if (!st.loc.has(c[1])) return false; const a = under('area', c[1]); return !a.length || a.includes(c[2]); };
+    const okType = c => { if (!st.type.size) return true; if (!st.type.has(c[0])) return false; const s = under('svc', c[0]); return !s.length || s.some(v => c[3].includes(v)); };
+    const okOpen = c => !st.open || isOpen(c[4]), hit = c => !!c && okPlace(c) && okType(c) && okOpen(c);
+    const num = fn => LIST.reduce((n, c) => n + (fn(c) ? 1 : 0), 0);
+    // beside each choice: how many clinics it has, given what is picked in the other group
+    const own = (f, v) => num(f === 'type' ? c => c[0] === v && okPlace(c) && okOpen(c) : f === 'svc' ? c => c[0] === OF[v] && c[3].includes(v) && okPlace(c) && okOpen(c)
+      : f === 'loc' ? c => c[1] === v && okType(c) && okOpen(c) : c => c[1] === OF[v] && c[2] === v && okType(c) && okOpen(c));
 
-    /* ---- address <-> filters */
+    /* ---- address <-> picks */
     function read() {
-      const q = new URLSearchParams(location.search), g = f => q.get(Q[f]) || '';
-      st.type = PG.t || (opt('type', g('type')) ? g('type') : 'all'); st.loc = PG.l || (opt('loc', g('loc')) ? g('loc') : 'all');
-      st.svc = st.area = ''; st.open = g('open') === '1';
-      let b = g('svc') && opt('svc', g('svc')); if (b) { const t = b.closest('.kg-fold').dataset.of; if (st.type === 'all') st.type = t; if (st.type === t) st.svc = g('svc'); }
-      b = g('area') && opt('area', g('area')); if (b) { const l = b.closest('.kg-fold').dataset.of; if (st.loc === 'all') st.loc = l; if (st.loc === l) st.area = g('area'); }
+      const q = new URLSearchParams(location.search), g = f => (q.get(Q[f]) || '').split(',').filter(v => v && opt(f, v));
+      st.type = new Set(PG.t ? [PG.t] : g('type')); st.loc = new Set(PG.l ? [PG.l] : g('loc')); st.open = q.get('open') === '1';
+      [['svc', 'type', PG.t], ['area', 'loc', PG.l]].forEach(([f, up, fixed]) => { st[f] = new Set(g(f).filter(v => !fixed || OF[v] === fixed)); st[f].forEach(v => st[up].add(OF[v])); });
       shown = STEP;
     }
-    const query = () => { const q = new URLSearchParams(); if (whole()) { if (st.type !== 'all') q.set(Q.type, st.type); if (st.loc !== 'all') q.set(Q.loc, st.loc); }
-      if (st.svc) q.set(Q.svc, st.svc); if (st.area) q.set(Q.area, st.area); if (st.open) q.set(Q.open, '1'); const x = q.toString(); return x ? '?' + x : ''; };
-    const url = (t, l) => MS ? `${UP}ms/${t}/${l}/` : t !== 'all' && l !== 'all' ? `${UP}${t}/${l}/` : l !== 'all' ? `${UP}${l}/` : `${UP}find-a-clinic/${t !== 'all' ? '?type=' + t : ''}`;
+    const query = all => { const q = []; ['type', 'loc', 'area', 'svc'].forEach(f => { if (st[f].size && (all || UNDER[f] === undefined)) q.push(Q[f] + '=' + [...st[f]].join(',')); }); if (st.open) q.push('open=1'); return q.length ? '?' + q.join('&') : ''; };
 
-    /* ---- the filters show what is chosen, and how many clinics each choice leaves */
+    /* ---- the filters show what is picked */
     function tick(el, v) { v = String(v); if (el.textContent === v) return; el.textContent = v; if (!reduce) el.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE }); }
+    // what the list is narrowed to: a place with areas picked shows as its areas, a type with services picked as its services;
+    // a type / place page's own type and place are its title, not a pick
+    function picked() {
+      const r = []; if (st.open) r.push(['open', '1', label(side.querySelector('.kg-switch'))]);
+      ['loc', 'type'].forEach(f => st[f].forEach(v => { const u = under(UNDER[f], v); u.length ? u.forEach(x => r.push([UNDER[f], x, label(opt(UNDER[f], x))])) : (whole() || v !== PG[f === 'type' ? 't' : 'l']) && r.push([f, v, label(opt(f, v))]); }));
+      return r;
+    }
     function paint() {
-      $$('.kg-opt', side).forEach(b => {
-        const f = b.dataset.f, v = b.dataset.v, on = st[f] === v, s = Object.assign({}, st, { [f]: v });
-        if (f === 'type') s.svc = ''; if (f === 'loc') s.area = '';
-        if (f === 'svc') s.type = b.closest('.kg-fold').dataset.of; if (f === 'area') s.loc = b.closest('.kg-fold').dataset.of;
-        const n = num(s);
-        b.classList.toggle('is-on', on); b.classList.toggle('is-zero', !n && !on); tick(b.querySelector('b'), n);
-        if (b.tagName === 'A') { on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); b.href = f === 'type' ? url(v, st.loc) : url(st.type, v); }
-        else b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      $$('.kg-fold', side).forEach(x => { const on = x.dataset.of === st.type || x.dataset.of === st.loc; x.classList.toggle('is-open', on); x.inert = !on; });
-      const sw = side.querySelector('.kg-switch'); sw.setAttribute('aria-pressed', st.open ? 'true' : 'false');
-      const n = num(st), used = (st.type !== 'all' && !(PG.t && MS)) + (st.loc !== 'all' && !(PG.l && MS)) + !!st.svc + !!st.area + st.open;
-      tick(count, sentence(n));
-      $$('[data-kg-clear]', root).forEach(b => { if (b.classList.contains('kg-clear')) b.classList.toggle('is-off', !used), b.inert = !used; });
+      OPTS.forEach(b => { const f = b.dataset.f, v = b.dataset.v, on = st[f].has(v), n = own(f, v);
+        b.classList.toggle('is-on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); b.classList.toggle('is-zero', !n && !on); tick(b.querySelector('b'), n); });
+      $$('.kg-fold', side).forEach(x => { const on = st.type.has(x.dataset.of) || st.loc.has(x.dataset.of); x.classList.toggle('is-open', on); x.inert = !on; });
+      $$('[data-kg-wipe]', side).forEach(b => { const on = !!st[b.dataset.kgWipe].size; b.classList.toggle('is-off', !on); b.inert = !on; });
+      side.querySelector('.kg-switch').setAttribute('aria-pressed', st.open ? 'true' : 'false');
+      const n = num(hit), P = picked();
+      tick(count, sentence(n)); chips(P);
+      const cl = root.querySelector('.kg-clear'); cl.classList.toggle('is-off', !P.length); cl.inert = !P.length;
       tick(side.querySelector('[data-kg-show]'), MS ? `Tunjuk ${n} klinik` : `Show ${n} ${n === 1 ? 'clinic' : 'clinics'}`);
       if (bar) {
-        $$('[data-kg-tab]', bar).forEach(x => { const on = x.dataset.kgTab === st.type; if ((x.dataset.framerName === 'Active') !== on) setTab(x, on); });
-        const b = bar.querySelector('.kg-fbtn b'), u = used - (st.type !== 'all' && !(PG.t && MS) ? 1 : 0); b.hidden = !u; if (u) tick(b, u);
-        const on = $$('[data-kg-tab]', bar).find(x => x.dataset.kgTab === st.type && vis(x)), sc = on && on.closest('[data-framer-name="Tabs"]');
-        if (sc && sc.scrollWidth > sc.clientWidth) sc.scrollTo({ left: on.getBoundingClientRect().left - sc.getBoundingClientRect().left + sc.scrollLeft - 36, behavior: reduce ? 'auto' : 'smooth' });
+        $$('[data-kg-tab]', bar).forEach(x => { const v = x.dataset.kgTab, on = v === 'all' ? !st.type.size : st.type.has(v); if ((x.dataset.framerName === 'Active') !== on) setTab(x, on); });
+        const b = bar.querySelector('.kg-fbtn b'); b.hidden = !P.length; if (P.length) tick(b, P.length);
       }
-      // the chosen service comes first in each row's line of services
-      $$('.kg-svc', root).forEach(p => { const all = p._all || (p._all = $$('span', p)); if (!all.length) return;
-        const hit = st.svc && all.find(x => x.dataset.s === st.svc); if ((p._hit || null) === (hit || null)) return; p._hit = hit;
-        all.forEach(x => x.classList.toggle('is-hit', x === hit)); const o = hit ? [hit, ...all.filter(x => x !== hit)] : all; p.replaceChildren(...o.flatMap((x, i) => i ? [', ', x] : [x])); });
+      // picked services come first in each row's line of services
+      $$('.kg-svc', root).forEach(p => { const all = p._all || (p._all = $$('span', p)); if (!all.length) return; const k = all.filter(x => st.svc.has(x.dataset.s)), key = k.map(x => x.dataset.s).join();
+        if ((p._hit || '') === key) return; p._hit = key; all.forEach(x => x.classList.toggle('is-hit', k.includes(x))); p.replaceChildren(...[...k, ...all.filter(x => !k.includes(x))].flatMap((x, i) => i ? [', ', x] : [x])); });
     }
-    const label = b => b.querySelector('span').textContent;
+    // a treatment chip on the phone bar that is half off the screen moves into view
+    function chipView(x) { const sc = x && x.closest('[data-framer-name="Tabs"]'); if (!sc || sc.scrollWidth <= sc.clientWidth) return;
+      const r = x.getBoundingClientRect(), s = sc.getBoundingClientRect(), d = r.left < s.left + 36 ? r.left - s.left - 36 : r.right > innerWidth - 24 ? r.right - innerWidth + 24 : 0;
+      if (d) sc.scrollBy({ left: d, behavior: reduce ? 'auto' : 'smooth' }); }
     const soft = t => t.replace(/^([A-Z])(?![A-Z])/, c => c.toLowerCase());                 // "Root canal" -> "root canal", "ENT" stays
     function sentence(n) {
-      const T = whole() && st.type !== 'all' && opt('type', st.type);
+      const T = whole() && st.type.size === 1 && opt('type', [...st.type][0]), and = MS ? ' dan ' : ' and ';
       const noun = T ? (n === 1 ? T.dataset.one : T.dataset.many) : MS ? 'klinik' : n === 1 ? 'clinic' : 'clinics';
-      const ar = st.area && opt('area', st.area), lo = whole() && st.loc !== 'all' && opt('loc', st.loc), sv = st.svc && opt('svc', st.svc);
-      const place = [ar && label(ar), lo && label(lo)].filter(Boolean).join(', ');
-      return `${n} ${noun}` + (st.open ? (MS ? ' buka sekarang' : ' open now') : '') + (place ? (MS ? ' di ' : ' in ') + place : '') + (sv ? (MS ? ' untuk ' : ' for ') + soft(label(sv)) : '');
+      const where = []; st.loc.forEach(v => { const a = under('area', v); a.length ? a.forEach(x => where.push(label(opt('area', x)))) : whole() && where.push(label(opt('loc', v))); });
+      const svc = [...st.svc].map(v => soft(label(opt('svc', v))));
+      return `${n} ${noun}` + (st.open ? (MS ? ' buka sekarang' : ' open now') : '') + (where.length && where.length < 3 ? (MS ? ' di ' : ' in ') + where.join(and) : '') + (svc.length === 1 && st.type.size === 1 ? (MS ? ' untuk ' : ' for ') + svc[0] : '');
+    }
+    // the picks above the list, each with its own off switch; they glide together when one goes
+    function chips(P) {
+      const want = new Map(P.map(p => [p[0] + ':' + p[1], p])), old = $$('.kg-pick:not(.is-gone)', box), was = new Map(old.map(x => [x, x.getBoundingClientRect()])), o = box.getBoundingClientRect();
+      old.forEach(x => { if (want.has(x.dataset.k)) return; x.classList.add('is-gone'); x.inert = true; if (reduce) { x.remove(); return; }
+        const r = was.get(x); Object.assign(x.style, { position: 'absolute', left: r.left - o.left + box.scrollLeft + 'px', top: r.top - o.top + 'px' });
+        x.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.85)' }], { duration: 160, easing: 'ease-out', fill: 'forwards' }).onfinish = () => x.remove(); setTimeout(() => x.remove(), 400); });
+      want.forEach((p, k) => { let x = old.find(e => e.dataset.k === k); const fresh = !x;
+        if (fresh) { x = document.createElement('button'); x.type = 'button'; x.className = 'kg-pick'; x.dataset.k = k; x.dataset.f = p[0]; x.dataset.v = p[1];
+          x.innerHTML = `<span>${esc(p[2])}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>`; x.setAttribute('aria-label', (MS ? 'Buang ' : 'Remove ') + p[2]); }
+        box.append(x); if (reduce) return;
+        if (fresh) x.animate([{ opacity: 0, transform: 'scale(.85)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE });
+        else { const a = was.get(x), z = x.getBoundingClientRect(), dx = a.left - z.left, dy = a.top - z.top; if (Math.abs(dx) + Math.abs(dy) > 1) x.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 380, easing: EASE }); } });
+      box.closest('.kg-picks').classList.toggle('is-on', !!P.length);
     }
 
     /* ---- the list: rows that no longer fit fade, the ones that stay glide to their new place, new ones rise in */
     function render(anim) {
-      const my = ++run, all = rows(), cur = all.filter(r => !r.hidden), keep = all.filter(r => hit(IX[r.dataset.kgId], st)), next = new Set(keep.slice(0, shown));
+      const my = ++run, all = rows(), cur = all.filter(r => !r.hidden), keep = all.filter(r => hit(IX[r.dataset.kgId])), next = new Set(keep.slice(0, shown));
       const near = r => { const b = r.getBoundingClientRect(); return b.bottom > -100 && b.top < innerHeight + 100; };
       all.forEach(r => r.getAnimations().forEach(a => a.cancel()));
       const gone = anim && !reduce ? cur.filter(r => !next.has(r) && near(r)) : [];
@@ -514,7 +537,7 @@
     // a choice made further down the list brings the top of the new list back into view
     function toTop() { const top = head.getBoundingClientRect().top, edge = navH() + (bar && vis(bar) ? bar.getBoundingClientRect().height : 0) + 20; if (top < edge) scrollToY(scrollY + top - edge, 700); }
 
-    /* ---- a sibling page, swapped in */
+    /* ---- another list page, swapped in */
     const pages = new Map();
     const get = u => { const k = u.split(/[?#]/)[0]; if (!pages.has(k)) { const p = fetch(k).then(r => { if (!r.ok) throw r.status; return r.text(); }); pages.set(k, p); p.catch(() => pages.delete(k)); } return pages.get(k); };
     const full = (n, base) => { $$('[href],[src],[srcset]', n).forEach(e => {
@@ -535,23 +558,24 @@
       const fl = $$('a[hreflang]'), nl = $$('a[hreflang]', d); fl.forEach((a, i) => { if (nl[i]) a.href = nl[i].getAttribute('href'); });
       reveals(); localRows(); openNow(); hoverBind(root); parallaxCollect();
       root.classList.remove('is-busy');
-      read(); rows().forEach(r => { r.hidden = true; }); paint(); render(true); toTop();
+      if (push) shown = STEP; else read();
+      rows().forEach(r => { r.hidden = true; }); paint(); render(true); toTop();
     }
+
+    /* ---- a pick */
+    function changed(wide) {
+      shown = STEP; paint();
+      if (wide && !whole()) { visit(HOME + query(true), true); return; }      // this page does not hold those clinics: go on in the full list
+      try { history.replaceState(null, '', location.pathname + query(whole())); } catch (e) {}
+      render(true); toTop();
+    }
+    const drop = (f, v) => { st[f].delete(v); if (UNDER[f]) under(UNDER[f], v).forEach(x => st[UNDER[f]].delete(x)); };
     function pick(f, v) {
-      if (f === 'open') st.open = !st.open;
-      else if (f === 'svc' || f === 'area') st[f] = st[f] === v ? '' : v;
-      else { if (st[f] === v) return; st[f] = v; if (f === 'type') st.svc = ''; else st.area = '';
-        if (!whole()) { shown = STEP; visit(url(st.type, st.loc) + (st.open ? (url(st.type, st.loc).includes('?') ? '&' : '?') + 'open=1' : ''), true); return; } }
-      shown = STEP;
-      try { history[f === 'type' || f === 'loc' ? 'pushState' : 'replaceState'](null, '', location.pathname + query()); } catch (e) {}
-      paint(); render(true); toTop();
+      if (f === 'open') st.open = !st.open; else if (st[f].has(v)) drop(f, v); else st[f].add(v);
+      changed(f === 'type' || f === 'loc');
     }
-    function clear() {
-      if (!whole() && !MS) { visit(`${UP}find-a-clinic/`, true); return; }
-      Object.assign(st, { area: '', svc: '', open: false }, MS ? {} : { type: 'all', loc: 'all' }); shown = STEP;
-      try { history.pushState(null, '', location.pathname); } catch (e) {}
-      paint(); render(true); toTop();
-    }
+    function wipe(f) { st[f].clear(); st[UNDER[f]].clear(); changed(true); }
+    function clear() { Object.values(st).forEach(x => x.clear && x.clear()); st.open = false; changed(true); }
 
     /* ---- phone and tablet: the filters open as a panel over the page */
     const fb = bar && bar.querySelector('[data-kg-open]'); let back = null;
@@ -564,6 +588,7 @@
     if (fb) fb.addEventListener('click', () => panel(true));
     addEventListener('resize', () => { if (innerWidth >= 1200) panel(false); });
     document.addEventListener('keydown', e => {
+      if (e.key === ' ' && e.target.matches && e.target.matches('a.kg-opt')) { e.preventDefault(); e.target.click(); return; }
       if (!root.classList.contains('is-open')) return;
       if (e.key === 'Escape') { panel(false); return; }
       if (e.key === 'Tab') { const f = $$('a[href],button', side).filter(x => !x.closest('[inert]') && vis(x)); const a = f[0], z = f[f.length - 1];
@@ -571,20 +596,24 @@
     });
 
     root.addEventListener('click', e => {
-      const b = e.target.closest('[data-f],[data-kg-clear],[data-kg-more],[data-kg-close]'); if (!b) return;
+      const b = e.target.closest('[data-f],[data-kg-wipe],[data-kg-clear],[data-kg-more],[data-kg-close]'); if (!b) return;
       if (b.dataset.f) { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); pick(b.dataset.f, b.dataset.v); }
+      else if (b.dataset.kgWipe) wipe(b.dataset.kgWipe);
       else if (b.hasAttribute('data-kg-clear')) clear();
       else if (b.hasAttribute('data-kg-more')) { shown += STEP; render(true); }
       else panel(false);
     });
-    if (bar) $$('[data-framer-name="Tabs"]', bar).forEach(t => t.addEventListener('scroll', () => t.classList.toggle('is-moved', t.scrollLeft > 4), { passive: true }));
-    if (bar) bar.addEventListener('click', e => { const b = e.target.closest('[data-kg-tab]'); if (b) pick('type', b.dataset.kgTab); });
-    // a page asked for while the pointer rests on its name is there by the time it is clicked
-    side.addEventListener('pointerover', e => { const a = e.target.closest('a.kg-opt'); if (a && !whole()) get(a.href).catch(() => {}); });
+    if (bar) {
+      $$('[data-framer-name="Tabs"]', bar).forEach(t => t.addEventListener('scroll', () => t.classList.toggle('is-moved', t.scrollLeft > 4), { passive: true }));
+      bar.addEventListener('click', e => { const b = e.target.closest('[data-kg-tab]'); if (!b) return; if (b.dataset.kgTab === 'all') { if (st.type.size) wipe('type'); } else pick('type', b.dataset.kgTab); chipView(b); });
+    }
+    // the full list is fetched while the pointer is still over the filters, so the first pick does not wait
+    side.addEventListener('pointerover', () => { if (!whole()) get(HOME).catch(() => {}); });
     addEventListener('popstate', () => { if (location.pathname !== here) visit(location.href, false); else { read(); paint(); render(true); } });
 
     const w = new URLSearchParams(location.search).get('new');
     read(); if (w) shown = 99; paint(); render(false);
+    if (bar) chipView($$('[data-kg-tab]', bar).find(x => st.type.has(x.dataset.kgTab) && vis(x)));
     root.classList.add('is-ready');
     setInterval(() => { if (st.open) { paint(); render(true); } }, 60000);
   }
