@@ -2,7 +2,7 @@
    Motion copied from the Kindred template's own settings:
      section reveals   opacity 0, y 80 -> spring stiffness 250 / damping 54 / mass 1, once, as soon as a pixel shows
      parallax images   ParallaxImage(intensity 10, reverse): scale 1.1, y = clamp(progress) * 10/(2*1.1) %
-     smooth scroll     Lenis, duration 1.5 (wheel only; touch scrolls natively, as Lenis does by default)
+     smooth scroll     Lenis 1.1.9, duration 1.5 (wheel only; touch scrolls natively, as Lenis does by default)
      page change       wipe mask (90deg, 90% soft edge) + fade, 0.6s cubic-bezier(.27,0,.51,1)
      counters          each digit rolls up, 0.96s ease-in-out, 0.1s apart, when half the number is in view
      hover looks       recorded from the live template (assets/kg-hover.js), per component timing
@@ -76,44 +76,56 @@
   function parallaxCollect() { pimgs = $$('[data-framer-name="Parallax Image"] img'); }
   function parallax() {
     if (reduce) return;
-    const ih = innerHeight;
-    for (const img of pimgs) {
+    const ih = innerHeight, todo = [];
+    for (const img of pimgs) {                        // all reads first, then all writes (no layout thrash)
       const r = img.parentElement.getBoundingClientRect();
       if (r.bottom < -100 || r.top > ih + 100 || r.height < 1) continue;
-      const a = (r.top + r.height / 2 - ih / 2) / (ih / 2 + r.height / 2);
-      const o = clamp(-1, 1, a) * PG_;
-      img.style.transform = `translate3d(0, ${o}%, 0) scale(${PH})`;
+      todo.push([img, clamp(-1, 1, (r.top + r.height / 2 - ih / 2) / (ih / 2 + r.height / 2)) * PG_]);
     }
+    for (const [img, o] of todo) img.style.transform = `translate3d(0, ${o}%, 0) scale(${PH})`;
   }
 
-  /* ---------------------------------------------------------------- smooth scroll (Lenis-like, duration 1.5) */
-  let sTarget = null, sFrom = 0, sStart = 0, sDur = 1500, sRaf = 0;
-  const ease = t => Math.min(1, 1.001 - Math.pow(2, -10 * t));
+  /* ---------------------------------------------------------------- smooth scroll: Lenis 1.1.9 as the template runs it
+     Smooth Scroll intensity 15 -> new Lenis({ duration: 1.5 }), easing t => min(1, 1.001 - 2^(-10t)), wheel only.
+     Each wheel tick restarts the glide from the current (unrounded) position to the new target, and the glide then
+     advances by the time between frames, as Lenis does. (It used to advance by the time since the tick: ticks every
+     ~9ms against frames every ~17ms made each frame's step swing 12x, so the scroll surged and stalled.) */
+  const LEASE = t => Math.min(1, 1.001 - Math.pow(2, -10 * t));
   const maxY = () => document.documentElement.scrollHeight - innerHeight;
-  function scrollTick(now) {
-    const t = Math.min(1, (now - sStart) / sDur);
-    const y = sFrom + (sTarget - sFrom) * ease(t);
-    window.scrollTo(0, y);
-    if (t < 1) sRaf = requestAnimationFrame(scrollTick); else { sTarget = null; sRaf = 0; }
+  const S = { cur: 0, target: 0, from: 0, to: 0, time: 0, dur: 1.5, run: false, raf: 0, last: 0 };
+  const sSync = () => { S.cur = S.target = scrollY; };
+  function sFrame(now) {
+    const dt = S.last ? (now - S.last) / 1000 : 1 / 60; S.last = now;
+    S.time += dt;
+    const p = clamp(0, 1, S.time / S.dur), done = p >= 1;
+    S.cur = S.from + (S.to - S.from) * (done ? 1 : LEASE(p));
+    window.scrollTo(0, S.cur); parallax();             // parallax in the same frame as the scroll, not one behind
+    if (done) { S.run = false; S.raf = 0; S.last = 0; } else S.raf = requestAnimationFrame(sFrame);
   }
+  function sStop() { if (!S.run) return; cancelAnimationFrame(S.raf); S.raf = 0; S.run = false; S.last = 0; sSync(); }
   function scrollToY(y, dur = 1500) {
     y = clamp(0, maxY(), y);
     if (reduce) { window.scrollTo(0, y); return; }
-    sFrom = scrollY; sTarget = y; sStart = performance.now(); sDur = dur;
-    if (!sRaf) sRaf = requestAnimationFrame(scrollTick);
+    if (!S.run) sSync();
+    if (y === S.target) return;                       // Lenis: same target, no restart (e.g. at the bottom)
+    S.target = S.to = y; S.from = S.cur; S.time = 0; S.dur = dur / 1000; S.run = true;
+    if (!S.raf) { S.last = 0; S.raf = requestAnimationFrame(sFrame); }
   }
   function smooth() {
     if (reduce || matchMedia('(hover: none)').matches) return;
     addEventListener('wheel', e => {
-      if (e.ctrlKey || document.documentElement.classList.contains('kg-lock')) return;
-      let el = e.target;
-      while (el && el !== document.body) { const s = getComputedStyle(el); if (/(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight) return; el = el.parentElement; }
+      if (e.ctrlKey || e.deltaY === 0 || document.documentElement.classList.contains('kg-lock')) return;
+      for (const el of e.composedPath()) {             // inner scroll areas (open menu, dropdown) scroll natively
+        if (!(el instanceof Element) || el === document.body || el === document.documentElement) break;
+        if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return;
+      }
       e.preventDefault();
-      const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
-      const base = sTarget == null ? scrollY : sTarget;
-      scrollToY(base + dy, 1500);
+      const dy = e.deltaY * (e.deltaMode === 1 ? 100 / 6 : e.deltaMode === 2 ? innerHeight : 1);
+      if (!S.run) sSync();
+      scrollToY(S.target + dy, 1500);
     }, { passive: false });
-    ['keydown', 'pointerdown', 'touchstart'].forEach(ev => addEventListener(ev, () => { if (sRaf) { cancelAnimationFrame(sRaf); sRaf = 0; sTarget = null; } }, { passive: true }));
+    addEventListener('scroll', () => { if (!S.run) sSync(); }, { passive: true });   // keyboard / scrollbar
+    ['keydown', 'pointerdown', 'touchstart'].forEach(ev => addEventListener(ev, sStop, { passive: true }));
   }
   // in-page links glide with the same easing
   document.addEventListener('click', e => {
@@ -443,7 +455,7 @@
     window.__kgReady = true;
     pageIn(); reveals(); parallaxCollect(); smooth(); counters(); hoverBind(); menus(); tabs(); openNow(); localRows(); localProfile(); forms();
     let ticking = false;
-    const onScroll = () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; parallax(); }); };
+    const onScroll = () => { if (ticking || S.run) return; ticking = true; requestAnimationFrame(() => { ticking = false; parallax(); }); };
     addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', () => { parallax(); }, { passive: true });
     parallax();
     setInterval(openNow, 60000);
