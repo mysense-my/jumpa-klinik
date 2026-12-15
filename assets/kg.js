@@ -544,10 +544,11 @@
       const h = e.getAttribute('href'); if (h && !h.startsWith('#') && !/^(tel|mailto|data|javascript):/.test(h)) e.setAttribute('href', new URL(h, base).href);
       const s = e.getAttribute('src'); if (s && !s.startsWith('data:')) { const a = new URL(s, base).href; if (a !== s) e.setAttribute('src', a); }
       const ss = e.getAttribute('srcset'); if (ss) { const a = ss.split(',').map(x => { const [u, w] = x.trim().split(/\s+/); return new URL(u, base).href + (w ? ' ' + w : ''); }).join(', '); if (a !== ss) e.setAttribute('srcset', a); } }); };
+    let going = false;                                                                           // the full list is on its way: a pick made meanwhile joins it
     async function visit(u, push) {
-      const my = ++run; root.classList.add('is-busy');
+      const my = ++run; going = true; root.classList.add('is-busy');
       let d; try { d = new DOMParser().parseFromString(await get(u), 'text/html'); if (!d.querySelector('[data-kg-find]')) throw 0; } catch (e) { location.href = u; return; }
-      if (my !== run) return;
+      if (my !== run) return; going = false;
       full(document.body, location.href); full(d.body, u);
       if (push) history.pushState(null, '', u); here = location.pathname;
       document.title = d.title; $$('link[rel="canonical"],link[rel="alternate"]', document.head).forEach(x => x.remove()); $$('link[rel="canonical"],link[rel="alternate"]', d.head).forEach(x => document.head.append(x));
@@ -565,7 +566,7 @@
     /* ---- a pick */
     function changed(wide) {
       shown = STEP; paint();
-      if (wide && !whole()) { visit(HOME + query(true), true); return; }      // this page does not hold those clinics: go on in the full list
+      if ((wide || going) && !whole()) { visit(HOME + query(true), true); return; }      // this page does not hold those clinics: go on in the full list
       try { history.replaceState(null, '', location.pathname + query(whole())); } catch (e) {}
       render(true); toTop();
     }
@@ -600,7 +601,7 @@
       if (b.dataset.f) { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); pick(b.dataset.f, b.dataset.v); }
       else if (b.dataset.kgWipe) wipe(b.dataset.kgWipe);
       else if (b.hasAttribute('data-kg-clear')) clear();
-      else if (b.hasAttribute('data-kg-more')) { shown += STEP; render(true); }
+      else if (b.hasAttribute('data-kg-more')) { shown += STEP; if (!going) render(true); }
       else panel(false);
     });
     if (bar) {
@@ -609,13 +610,13 @@
     }
     // the full list is fetched while the pointer is still over the filters, so the first pick does not wait
     side.addEventListener('pointerover', () => { if (!whole()) get(HOME).catch(() => {}); });
-    addEventListener('popstate', () => { if (location.pathname !== here) visit(location.href, false); else { read(); paint(); render(true); } });
+    addEventListener('popstate', () => { if (location.pathname !== here) visit(location.href, false); else { going = false; root.classList.remove('is-busy'); read(); paint(); render(true); } });
 
     const w = new URLSearchParams(location.search).get('new');
     read(); if (w) shown = 99; paint(); render(false);
     if (bar) chipView($$('[data-kg-tab]', bar).find(x => st.type.has(x.dataset.kgTab) && vis(x)));
     root.classList.add('is-ready');
-    setInterval(() => { if (st.open) { paint(); render(true); } }, 60000);
+    setInterval(() => { if (st.open && !going) { paint(); render(true); } }, 60000);
   }
 
   /* ---------------------------------------------------------------- forms */
