@@ -53,3 +53,5 @@ footer .kg-logo { height: 54px; margin: -31px 0 -6px -1px; transform: none; }
 /* tablet bar: the template leaves this label on its fallback face */
 nav [data-framer-name="Location Switcher"] p { font-family: "Poppins", sans-serif !important; }
 form input, form select, form textarea { font-family: "Poppins", sans-serif !important; }
+/* closing panels: on some pages the template sets this text to the left of a centred box; its own sentences fill the box, ours are shorter */
+section[data-framer-name="Closing CTA"] .framer-text:not(a .framer-text), section[data-framer-name="Local CTA"] .framer-text:not(a .framer-text) { --framer-text-alignment: center; text-align: center; }
