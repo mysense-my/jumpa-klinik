@@ -50,3 +50,6 @@ nav.kg-open { max-height: 100vh; max-height: 100dvh; }
 footer .kg-logo { height: 54px; margin: -31px 0 -6px -1px; transform: none; }
 @media (max-width: 1199.98px) { nav .kg-logo { height: 35px; margin: -9px 0; transform: translateY(3px); } }
 @media (max-width: 809.98px) { nav .kg-logo { height: 36px; } footer .kg-logo { height: 50px; margin: -28px 0 -5px -1px; transform: none; } }
+/* tablet bar: the template leaves this label on its fallback face */
+nav [data-framer-name="Location Switcher"] p { font-family: "Poppins", sans-serif !important; }
+form input, form select, form textarea { font-family: "Poppins", sans-serif !important; }
