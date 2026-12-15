@@ -1,0 +1,45 @@
+/* KlinikGuide: our own additions on top of the template's CSS */
+html.lenis, html { scroll-behavior: auto; }
+html.kg-lock, html.kg-lock body { overflow: hidden; }
+[hidden] { display: none !important; }
+
+/* hover looks: the recorded change animates with the component's own timing */
+.kg-tr, .kg-tr * {
+  transition-property: background-color, color, border-color, opacity, transform, box-shadow, fill, stroke, border-radius, --framer-text-color;
+  transition-duration: var(--kg-d, 400ms);
+  transition-timing-function: var(--kg-e, linear);
+}
+
+/* Sponsored label: the only place the MYSense yellow appears */
+.kg-spon {
+  display: inline-block; vertical-align: middle; margin-right: 8px; padding: 2px 9px 3px; border-radius: 999px;
+  background: #FACF18; color: #0f1f45; font: 500 11px/1.4 "Poppins", sans-serif; letter-spacing: 0; white-space: nowrap;
+}
+.kg-new {
+  display: inline-block; vertical-align: middle; margin-right: 6px; padding: 2px 9px 3px; border-radius: 999px;
+  background: #6c00d7; color: #fff; font: 500 11px/1.4 "Poppins", sans-serif; white-space: nowrap;
+}
+.kg-flash { animation: kg-flash 2.4s cubic-bezier(.22,1,.36,1) .6s both; }
+@keyframes kg-flash { 0% { box-shadow: 0 0 0 0 rgba(108,0,215,.0); } 20% { box-shadow: 0 0 0 4px rgba(108,0,215,.35); } 100% { box-shadow: 0 0 0 0 rgba(108,0,215,0); } }
+
+/* open now */
+.kg-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #a3aaba; margin: 0 7px 1px 0; vertical-align: middle; }
+.kg-dot.is-open { background: #1f9d55; box-shadow: 0 0 0 3px rgba(31,157,85,.15); }
+.kg-sub { opacity: .7; }
+
+/* location switcher dropdown: the template's overlay markup, placed by kg.js.
+   Opens with the template's fade; the template drops it with no fade on close, ours fades out in .2s */
+.kg-dd { position: fixed; z-index: 9; opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .2s cubic-bezier(.44,0,.56,1), visibility 0s linear .2s; }
+.kg-dd.kg-on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity var(--kg-dd-in, .3s cubic-bezier(.44,0,.56,1)), visibility 0s; }
+/* Location Row hover: Hover BG grows from the 2px strip under the row to the full row, 0.4s linear */
+.kg-dd .framer-YSEuE .framer-1utg4kg { top: calc(100% + 1px); height: auto; transition: top .4s linear; }
+.kg-dd .framer-YSEuE:hover .framer-1utg4kg, .kg-dd .framer-YSEuE:focus-visible .framer-1utg4kg { top: 0; }
+
+/* form: wrong field */
+.kg-bad { box-shadow: inset 0 0 0 1px #c21f4e !important; }
+select.kg-field, textarea.kg-field { font: inherit; }
+
+/* phone menu: the drawer opens inside the nav (64 -> full height) */
+nav.kg-open { max-height: 100vh; max-height: 100dvh; }
+@media (prefers-reduced-motion: reduce) { .kg-tr, .kg-tr *, .kg-dd { transition: none !important; } }
